@@ -18,6 +18,7 @@ namespace Basis.Tests.Interactions
         [TearDown]
         public void TearDown()
         {
+            BasisPlayerInteract.Instance = null;
             foreach (Object made in _cleanup)
             {
                 if (made != null) Object.DestroyImmediate(made);
@@ -34,7 +35,10 @@ namespace Basis.Tests.Interactions
             Collider mesh = arch.GetColliders()[0];
 
             Assert.AreEqual(gap, arch.GetClosestPoint(gap), "the bounds answer for the gap");
-            Assert.IsFalse(BasisInteractableObject.TryFindSurface(mesh, eye, gap, null, out _), "nothing at the center to go by");
+            Assert.IsFalse(BasisInteractableObject.TryFindSurface(mesh, eye, gap, null, out _), "nothing between there and the center");
+
+            Assert.IsTrue(BasisInteractableObject.TryFindSurface(mesh, eye, new Vector3(1.3f, 1f, 2.9f), null, out Vector3 near));
+            Assert.That(near.x, Is.EqualTo(1.1f).Within(0.03f), "the near edge of the near post, on the way to the empty center");
 
             Assert.IsTrue(BasisInteractableObject.TryFindSurface(mesh, eye, gap, new Vector3(0.9f, 1f, 2.9f), out Vector3 surface));
             Assert.That(surface.x, Is.EqualTo(0.9f).Within(0.03f), "the near edge of the post");
@@ -86,13 +90,29 @@ namespace Basis.Tests.Interactions
             Assert.That(Vector3.Distance(aim, held), Is.LessThan(0.001f));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void WhatIsGrabbed_IsHeldWhereItWasAimedAtAndNotNearestToTheHand(bool comesToHand)
+        {
+            BasisPickupInteractable pickup = MakeBox(new Vector3(-0.3f, 0f, 3f), Vector3.zero);
+            Vector3 aimed = new Vector3(-0.3f, 0f, 2.9f);
+            Hold(pickup, out Vector3 held, comesToHand, aimed);
+            Assert.That(Vector3.Distance(held, aimed), Is.LessThan(0.001f));
+        }
+
         /// <summary>A hand at the origin that points ahead takes hold.</summary>
-        private BasisInputWrapper Hold(BasisPickupInteractable pickup, out Vector3 held, bool comesToHand)
+        private BasisInputWrapper Hold(BasisPickupInteractable pickup, out Vector3 held, bool comesToHand, Vector3? aimed = null)
         {
             var device = new GameObject("hand");
             _cleanup.Add(device);
             BasisDesktopEye input = device.AddComponent<BasisDesktopEye>();
             input.RaycastCoord = new BasisCalibratedCoords { position = Vector3.zero, rotation = Quaternion.identity };
+
+            if (aimed is Vector3 point)
+            {
+                BasisPlayerInteract.Instance = device.AddComponent<BasisPlayerInteract>();
+                BasisPlayerInteract.Instance.InteractInputs = new[] { new BasisInteractInput { input = input, targetPoint = point, targetPointOwner = pickup } };
+            }
 
             Transform body = pickup.transform;
             Vector3 seat = Vector3.zero;

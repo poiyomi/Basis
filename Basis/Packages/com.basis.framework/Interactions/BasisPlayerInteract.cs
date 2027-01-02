@@ -692,6 +692,12 @@ namespace Basis.Scripts.BasisSdk.Interactions
             Vector3 point = BasisInteractableObject.ClosestPointOn(collider, query.Hand);
             BasisInteractReach reach = BasisInteractTargetPicker.Classify(
                 point, query.Origin, query.Direction, query.Hand, grabRadius, query.ReachRadius, scale, out float score);
+            if (reach == BasisInteractReach.Aimed && BasisInteractableObject.ClosestPointIsOnBounds(collider))
+            {
+                // Aiming at a corner of the bounds is not aiming at the mesh.
+                score = Vector3.Distance(point, query.Hand);
+                reach = score <= query.ReachRadius * scale ? BasisInteractReach.Nearby : BasisInteractReach.None;
+            }
 
             bool byHand = true;
             if (reach != BasisInteractReach.InHand)

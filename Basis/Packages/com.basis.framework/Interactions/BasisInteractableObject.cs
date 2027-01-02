@@ -406,6 +406,7 @@ namespace Basis.Scripts.BasisSdk.Interactions
         /// <summary>A non-convex mesh has no closest point to ask for, so its bounds answer, which can be well off the mesh.</summary>
         internal static bool ClosestPointIsOnBounds(Collider collider) => collider is MeshCollider mesh && !mesh.convex;
 
+        private const int SurfaceWalkSteps = 8;
         private const int SurfaceSearchSteps = 6;
         private const float SurfaceOvershoot = 1.1f;
 
@@ -413,7 +414,7 @@ namespace Basis.Scripts.BasisSdk.Interactions
         /// The point of a collider's surface that is seen from <paramref name="from"/> closest to the direction of
         /// <paramref name="point"/>. False when none is found.
         /// </summary>
-        /// <param name="contact">A point known to be on the surface, for meshes with nothing at their center.</param>
+        /// <param name="contact">A point known to be on the surface, for a look through a hole in the mesh.</param>
         internal static bool TryFindSurface(Collider collider, Vector3 from, Vector3 point, Vector3? contact, out Vector3 surface)
         {
             Bounds bounds = collider.bounds;
@@ -423,7 +424,14 @@ namespace Basis.Scripts.BasisSdk.Interactions
                 return true;
             }
 
-            bool found = TryApproachSurface(collider, from, point, bounds.center, reach, out surface);
+            bool found = false;
+            Vector3 miss = point;
+            for (int step = 1; step <= SurfaceWalkSteps && !found; step++)
+            {
+                Vector3 next = Vector3.Lerp(point, bounds.center, step / (float)SurfaceWalkSteps);
+                found = TryApproachSurface(collider, from, miss, next, reach, out surface);
+                miss = next;
+            }
             if (contact is Vector3 touched
                 && TryApproachSurface(collider, from, point, point + (touched - point) * SurfaceOvershoot, reach, out Vector3 other)
                 && (!found || Vector3.Angle(other - from, point - from) < Vector3.Angle(surface - from, point - from)))

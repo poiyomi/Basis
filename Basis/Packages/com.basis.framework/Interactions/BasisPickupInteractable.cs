@@ -1198,29 +1198,21 @@ namespace Basis.Scripts.BasisSdk.Interactions
             return _lerping && _steeredFlight;
         }
 
-        /// <summary>Remembers where the beam took hold of it. What comes to the hand is held where the hand is.</summary>
+        /// <summary>Remembers where the beam took hold of it, and for what comes to the hand, where the hand is on it.</summary>
         private void TakeHeldPoint(BasisInput input, bool comesToHand, Vector3 hand, Vector3 position, Quaternion rotation)
         {
             _comesToHand = comesToHand && constrainToAxis == BasisAxisType.None;
             LeaveHeldLine();
-            Vector3 held;
-            if (_comesToHand)
+            Vector3 seat = position + rotation * _grabPoint;
+            Vector3 from = input.RaycastCoord.position;
+            if (IsInHandReach(input) || !BasisPlayerInteract.TryGetTargetPoint(input, this, out Vector3 aimed))
             {
-                Vector3 seat = position + rotation * _grabPoint;
-                _reachPoint = transform.InverseTransformPoint(seat);
-                held = _gripAlignedHold ? seat : OnSurface(hand, seat);
-                _heldPoint = transform.InverseTransformPoint(held);
+                from = hand;
+                aimed = _comesToHand ? seat : hand;
             }
-            else
-            {
-                Vector3 from = input.RaycastCoord.position;
-                if (IsInHandReach(input) || !BasisPlayerInteract.TryGetTargetPoint(input, this, out Vector3 aimed))
-                {
-                    aimed = from = hand;
-                }
-                held = OnSurface(from, GetClosestPoint(aimed));
-                _heldPoint = _reachPoint = transform.InverseTransformPoint(held);
-            }
+            Vector3 held = OnSurface(from, GetClosestPoint(aimed));
+            _heldPoint = transform.InverseTransformPoint(held);
+            _reachPoint = _comesToHand ? transform.InverseTransformPoint(seat) : _heldPoint;
             _pointedAt = Quaternion.Inverse(input.RaycastCoord.rotation) * (held - input.RaycastCoord.position);
         }
 

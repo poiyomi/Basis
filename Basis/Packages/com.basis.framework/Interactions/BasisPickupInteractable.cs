@@ -774,6 +774,7 @@ namespace Basis.Scripts.BasisSdk.Interactions
 
                     Vector3 offsetPos;
                     Quaternion offsetRot;
+                    bool comesToHand = false;
                     bool inDesktop = BasisDeviceManagement.IsUserInDesktop();
                     if (inDesktop)
                     {
@@ -783,6 +784,7 @@ namespace Basis.Scripts.BasisSdk.Interactions
                     if (_weldedHold && hingeAxis == BasisAxisType.None && TryGetGripOffsets(ActivePosition, ActiveRotation, out offsetPos, out offsetRot))
                     {
                         _gripAlignedHold = true;
+                        comesToHand = true;
                         InputConstraint.GlobalWeight = LerpToHandOnPickup ? 0f : 1f;
                         _flightProgress = 0f;
                         _lerping = LerpToHandOnPickup;
@@ -797,7 +799,8 @@ namespace Basis.Scripts.BasisSdk.Interactions
                             {
                                 lerpTarget = inPos + inRot * (useMagicNumberHandOffset * BasisHeightDriver.AvatarToDefaultRatioScaledWithAvatarScale);
                             }
-                            offsetPos = ComputeClosestBoundsOffset(lerpTarget, inRot, ActivePosition);
+                            comesToHand = TryFindSeat(lerpTarget, out Vector3 seat);
+                            offsetPos = Quaternion.Inverse(inRot) * (ActivePosition - seat);
                             InputConstraint.GlobalWeight = 0f;
                             _flightProgress = 0f;
                             _lerping = true;
@@ -818,7 +821,7 @@ namespace Basis.Scripts.BasisSdk.Interactions
                         : Quaternion.Inverse(ActiveRotation) * (GetClosestPoint(inPos) - ActivePosition);
                     _hingeHandAngle = CurrentHingeAngle();
                     PlanFlight(input, ActivePosition, inPos + inRot * offsetPos);
-                    TakeHeldPoint(input, inPos, ActivePosition, ActiveRotation);
+                    TakeHeldPoint(input, comesToHand, inPos, ActivePosition, ActiveRotation);
 
                     InputConstraint.Enabled = true;
                     PulseHighlight();
@@ -1193,9 +1196,9 @@ namespace Basis.Scripts.BasisSdk.Interactions
         }
 
         /// <summary>Remembers where the beam took hold of it. What comes to the hand is held where the hand is.</summary>
-        private void TakeHeldPoint(BasisInput input, Vector3 hand, Vector3 position, Quaternion rotation)
+        private void TakeHeldPoint(BasisInput input, bool comesToHand, Vector3 hand, Vector3 position, Quaternion rotation)
         {
-            _comesToHand = (LerpsToHand || _gripAlignedHold) && constrainToAxis == BasisAxisType.None;
+            _comesToHand = comesToHand && constrainToAxis == BasisAxisType.None;
             LeaveHeldLine();
             if (_comesToHand)
             {
@@ -2062,31 +2065,34 @@ namespace Basis.Scripts.BasisSdk.Interactions
         }
 
         /// <summary>
-        /// Computes a constraint offset so that the closest point on the object's collider bounds
-        /// aligns with the hand, rather than the object center.
+        /// The closest point on the object's colliders, which is what lines up with the hand rather than the
+        /// object center. False when there is none to bring to the hand: the object then keeps its distance,
+        /// and <paramref name="seat"/> is the hand itself.
         /// </summary>
-        private Vector3 ComputeClosestBoundsOffset(Vector3 inPos, Quaternion handRot, Vector3 objectPos)
+        internal bool TryFindSeat(Vector3 hand, out Vector3 seat)
         {
+            seat = hand;
             Collider[] colliders = GetColliders();
-            if (colliders == null || colliders.Length == 0)
-                return Quaternion.Inverse(handRot) * (objectPos - inPos);
+            if (colliders == null)
+                return false;
 
-            Vector3 bestPoint = inPos;
+            bool found = false;
             float bestDistSq = float.MaxValue;
             for (int i = 0; i < colliders.Length; i++)
             {
                 Collider col = colliders[i];
                 if (col == null || !col.enabled || !col.gameObject.activeInHierarchy) continue;
                 if (col.isTrigger && !SeatByTriggerColliders) continue;
-                if (!TryClosestSurfacePoint(col, inPos, out Vector3 point)) continue;
-                float distSq = (point - inPos).sqrMagnitude;
+                if (!TryClosestSurfacePoint(col, hand, out Vector3 point)) continue;
+                float distSq = (point - hand).sqrMagnitude;
                 if (distSq < bestDistSq)
                 {
                     bestDistSq = distSq;
-                    bestPoint = point;
+                    seat = point;
+                    found = true;
                 }
             }
-            return Quaternion.Inverse(handRot) * (objectPos - bestPoint);
+            return found;
         }
 
         /// <summary>

@@ -9,7 +9,7 @@ using UnityEngine.TestTools;
 namespace Basis.Tests.Sync
 {
     /// <summary>
-    /// The local hand-weld grab: seat-point selection (ComputeClosestBoundsOffset) composed with the real
+    /// The local hand-weld grab: seat-point selection (TryFindSeat) composed with the real
     /// BasisParentConstraint, driven the way OnInteractStart (:601-628) and UpdateHeldPoseFromInput
     /// (:1032-1034) drive it. WeldToHand makes the constraint source the post-IK wrist bone
     /// (IKWorldData) instead of the pre-IK hand target, so everything here is measured against that pose.
@@ -18,8 +18,6 @@ namespace Basis.Tests.Sync
     public class BasisPickupHandWeldTests
     {
         const BindingFlags NP = BindingFlags.NonPublic | BindingFlags.Instance;
-        static readonly MethodInfo ClosestOffsetM =
-            typeof(BasisPickupInteractable).GetMethod("ComputeClosestBoundsOffset", NP);
         static readonly MethodInfo GripOffsetsM =
             typeof(BasisPickupInteractable).GetMethod("TryGetGripOffsets", NP);
 
@@ -28,7 +26,6 @@ namespace Basis.Tests.Sync
         [SetUp]
         public void SetUp()
         {
-            Assert.IsNotNull(ClosestOffsetM, "ComputeClosestBoundsOffset moved");
             Assert.IsNotNull(GripOffsetsM, "TryGetGripOffsets moved");
         }
 
@@ -517,7 +514,8 @@ namespace Basis.Tests.Sync
             };
             constraint.SetRestPositionAndRotation(objectPos, objectRot);
 
-            var offsetPos = (Vector3)ClosestOffsetM.Invoke(prop, new object[] { weldPos, weldRot, objectPos });
+            prop.TryFindSeat(weldPos, out Vector3 seat);
+            Vector3 offsetPos = Quaternion.Inverse(weldRot) * (objectPos - seat);
             Quaternion offsetRot = Quaternion.Inverse(weldRot) * objectRot;
             constraint.SetOffsetPositionAndRotation(0, offsetPos, offsetRot);
             constraint.UpdateSourcePositionAndRotation(0, weldPos, weldRot);

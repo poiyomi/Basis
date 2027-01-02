@@ -1,5 +1,6 @@
 using System.Reflection;
 using Basis.Scripts.BasisSdk.Interactions;
+using Basis.Scripts.Device_Management.Devices.Desktop;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -7,22 +8,16 @@ namespace Basis.Tests.Interactions
 {
     public class BasisPickupAxisConstraintTests
     {
-        private readonly MethodInfo _closestBoundsOffset = typeof(BasisPickupInteractable).GetMethod("ComputeClosestBoundsOffset", BindingFlags.NonPublic | BindingFlags.Instance);
-
         private GameObject _parent;
         private GameObject _pickup;
-
-        [SetUp]
-        public void SetUp()
-        {
-            Assert.IsNotNull(_closestBoundsOffset, "BasisPickupInteractable.ComputeClosestBoundsOffset moved");
-        }
+        private GameObject _eye;
 
         [TearDown]
         public void TearDown()
         {
             if (_pickup != null) Object.DestroyImmediate(_pickup);
             if (_parent != null) Object.DestroyImmediate(_parent);
+            if (_eye != null) Object.DestroyImmediate(_eye);
         }
 
         [Test]
@@ -97,6 +92,42 @@ namespace Basis.Tests.Interactions
         }
 
         [Test]
+        public void TriggersOnly_DoNotComeToTheHand()
+        {
+            BasisPickupInteractable pickup = MakePickup(new Vector3(0f, 1f, 3f), Vector3.zero);
+            pickup.GetComponentInChildren<Collider>().isTrigger = true;
+            Vector3 hand = new Vector3(0f, 1f, 0f);
+
+            Assert.IsFalse(pickup.TryFindSeat(hand, out Vector3 seat));
+            Assert.AreEqual(hand, seat);
+
+            pickup.SeatByTriggerColliders = true;
+            Assert.IsTrue(pickup.TryFindSeat(hand, out seat));
+            Assert.That(seat.z, Is.EqualTo(2.9f).Within(0.001f));
+        }
+
+        [Test]
+        public void TriggersOnly_KeepTheBeamOnThemWhileTheyTurn()
+        {
+            const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
+            BasisPickupInteractable pickup = MakePickup(new Vector3(0f, 1f, 3f), Vector3.zero);
+            pickup.GetComponentInChildren<Collider>().isTrigger = true;
+            _eye = new GameObject("desktop-eye");
+            Vector3 hand = new Vector3(0f, 1f, 0f);
+            Transform held = _pickup.transform;
+
+            typeof(BasisPickupInteractable).GetMethod("TakeHeldPoint", Private).Invoke(pickup, new object[]
+            {
+                _eye.AddComponent<BasisDesktopEye>(), pickup.TryFindSeat(hand, out _), hand, held.position, held.rotation,
+            });
+            typeof(BasisPickupInteractable).GetField("_away", Private).SetValue(pickup, true);
+
+            held.rotation = Quaternion.Euler(0f, 130f, 0f);
+            Assert.IsTrue(pickup.TryGetHeldLine(out Vector3 end, out _));
+            Assert.That(Vector3.Distance(end, held.position), Is.EqualTo(0.1f).Within(0.001f));
+        }
+
+        [Test]
         public void TravelPastTheLimit_StopsAtTheLimit()
         {
             _pickup = new GameObject("slider");
@@ -125,9 +156,12 @@ namespace Basis.Tests.Interactions
         private BasisParentConstraint Grab(BasisPickupInteractable pickup, Vector3 handPosition, Quaternion handRotation, bool lerpToHand, out Vector3 grabPoint)
         {
             pickup.transform.GetPositionAndRotation(out Vector3 position, out Quaternion rotation);
-            Vector3 offsetPosition = lerpToHand
-                ? (Vector3)_closestBoundsOffset.Invoke(pickup, new object[] { handPosition, handRotation, position })
-                : Quaternion.Inverse(handRotation) * (position - handPosition);
+            Vector3 seat = handPosition;
+            if (lerpToHand)
+            {
+                Assert.IsTrue(pickup.TryFindSeat(handPosition, out seat), "the pickup must come to the hand");
+            }
+            Vector3 offsetPosition = Quaternion.Inverse(handRotation) * (position - seat);
             Quaternion offsetRotation = Quaternion.Inverse(handRotation) * rotation;
             grabPoint = lerpToHand
                 ? -(Quaternion.Inverse(offsetRotation) * offsetPosition)

@@ -323,6 +323,8 @@ namespace Basis.Scripts.BasisSdk.Interactions
                 if (hitInteractable != null)
                 {
                     interactInput.HasvalidRay = true;
+                    // What is taken below asks for the point it was taken at.
+                    InteractInputs[index] = interactInput;
                     // NOTE: this will skip a frame of hover after stopping interact
                     UpdatePickupState(hitInteractable, ref interactInput, now);
                 }
@@ -403,8 +405,8 @@ namespace Basis.Scripts.BasisSdk.Interactions
 #endif
         }
 
-        /// <summary>Where this input meets its target.</summary>
-        public static bool TryGetTargetPoint(BasisInput input, out Vector3 point)
+        /// <summary>Where this input meets <paramref name="target"/>. False when it points at something else.</summary>
+        public static bool TryGetTargetPoint(BasisInput input, BasisInteractableObject target, out Vector3 point)
         {
             BasisInteractInput[] inputs = Instance != null ? Instance.InteractInputs : null;
             for (int index = 0; inputs != null && index < inputs.Length; index++)
@@ -412,7 +414,7 @@ namespace Basis.Scripts.BasisSdk.Interactions
                 if (ReferenceEquals(inputs[index].input, input))
                 {
                     point = inputs[index].targetPoint;
-                    return true;
+                    return ReferenceEquals(inputs[index].targetPointOwner, target);
                 }
             }
             point = default;
@@ -583,6 +585,7 @@ namespace Basis.Scripts.BasisSdk.Interactions
                 {
                     interactInput.targetReach = reach;
                     interactInput.targetPoint = point;
+                    interactInput.targetPointOwner = target;
                     return target;
                 }
                 focus.Reject(target);
@@ -611,6 +614,7 @@ namespace Basis.Scripts.BasisSdk.Interactions
             }
 
             float grabRadius = AvatarScaledRange(steady.GrabRadius);
+            Vector3 from = query.Hand;
             Vector3 point = steady.GetClosestPoint(query.Hand);
             BasisInteractReach reach = BasisInteractTargetPicker.Classify(point, query.Origin, query.Direction, query.Hand,
                 grabRadius, query.ReachRadius, BasisInteractTargetPicker.PressScale, out _);
@@ -627,6 +631,7 @@ namespace Basis.Scripts.BasisSdk.Interactions
                 {
                     reach = aimReach;
                     point = aimPoint;
+                    from = query.Origin;
                 }
             }
             if (reach == BasisInteractReach.None || !IsUsable(steady, interactInput.input, interactInput.lastTarget))
@@ -635,7 +640,8 @@ namespace Basis.Scripts.BasisSdk.Interactions
             }
 
             interactInput.targetReach = reach;
-            interactInput.targetPoint = point;
+            interactInput.targetPoint = steady.OnSurface(from, point);
+            interactInput.targetPointOwner = steady;
             target = steady;
             return true;
         }
@@ -658,6 +664,17 @@ namespace Basis.Scripts.BasisSdk.Interactions
             return point;
         }
 
+        private static bool TryFindAimPoint(Collider collider, in AimQuery query, Vector3? contact, out Vector3 point)
+        {
+            if (!BasisInteractableObject.ClosestPointIsOnBounds(collider))
+            {
+                point = AimPoint(collider, query);
+                return true;
+            }
+            Vector3 aimed = NearestOnAim(contact ?? AimPoint(collider, query), query);
+            return BasisInteractableObject.TryFindSurface(collider, query.Origin, aimed, contact, out point);
+        }
+
         private static bool Consider(
             BasisTargetFocus focus,
             BasisInteractableObject candidate,
@@ -666,7 +683,8 @@ namespace Basis.Scripts.BasisSdk.Interactions
             bool direct,
             BasisInput input,
             in AimQuery query,
-            BasisInteractableObject incumbent)
+            BasisInteractableObject incumbent,
+            Vector3? contact = null)
         {
             float scale = ReferenceEquals(candidate, incumbent) ? BasisInteractTargetPicker.StickyScale : 1f;
             float grabRadius = AvatarScaledRange(candidate.GrabRadius);
@@ -675,16 +693,17 @@ namespace Basis.Scripts.BasisSdk.Interactions
             BasisInteractReach reach = BasisInteractTargetPicker.Classify(
                 point, query.Origin, query.Direction, query.Hand, grabRadius, query.ReachRadius, scale, out float score);
 
+            bool byHand = true;
             if (reach != BasisInteractReach.InHand)
             {
                 if (direct)
                 {
                     reach = BasisInteractReach.Aimed;
                     point = rayPoint;
+                    byHand = false;
                 }
-                else
+                else if (TryFindAimPoint(collider, query, contact, out Vector3 aimPoint))
                 {
-                    Vector3 aimPoint = AimPoint(collider, query);
                     BasisInteractReach aimReach = BasisInteractTargetPicker.Classify(
                         aimPoint, query.Origin, query.Direction, query.Hand, grabRadius, query.ReachRadius, scale, out float aimScore);
                     if (aimReach < reach || (aimReach == reach && aimScore < score))
@@ -692,6 +711,7 @@ namespace Basis.Scripts.BasisSdk.Interactions
                         reach = aimReach;
                         score = aimScore;
                         point = aimPoint;
+                        byHand = false;
                     }
                 }
             }
@@ -706,6 +726,10 @@ namespace Basis.Scripts.BasisSdk.Interactions
                 return false;
             }
 
+            if (byHand)
+            {
+                point = BasisInteractableObject.OnSurface(collider, query.Hand, point);
+            }
             focus.Offer(candidate, reach, BasisInteractTargetPicker.Strength(reach, score, grabRadius, query.ReachRadius, direct), point, collider.bounds.center);
             return true;
         }
@@ -741,7 +765,9 @@ namespace Basis.Scripts.BasisSdk.Interactions
                 BasisInteractableObject owner = BasisInteractableObject.OwnerOfCollider(collider);
                 if (owner != null && _sweepHitBuffer[index].distance <= owner.RayReach(maxDistance))
                 {
-                    Consider(focus, owner, collider, default, false, input, query, incumbent);
+                    // A sweep that starts out touching it reports no contact.
+                    Vector3? contact = _sweepHitBuffer[index].distance > 0f ? _sweepHitBuffer[index].point : null;
+                    Consider(focus, owner, collider, default, false, input, query, incumbent, contact);
                 }
             }
         }
@@ -1182,6 +1208,7 @@ namespace Basis.Scripts.BasisSdk.Interactions
             interactInput.lastTarget = target;
             interactInput.targetReach = BasisInteractReach.InHand;
             interactInput.targetPoint = target.GetClosestPoint(input.HasControl && input.Control != null ? input.Control.InteractionWorldData.position : input.RaycastCoord.position);
+            interactInput.targetPointOwner = target;
             interactInput.pressSpent = true;
             interactInput.HasvalidRay = true;
         }

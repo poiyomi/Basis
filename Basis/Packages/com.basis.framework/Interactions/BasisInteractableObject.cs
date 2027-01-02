@@ -398,9 +398,110 @@ namespace Basis.Scripts.BasisSdk.Interactions
 
         internal static Vector3 ClosestPointOn(Collider collider, Vector3 source)
         {
-            return collider is MeshCollider mesh && !mesh.convex
-                ? mesh.bounds.ClosestPoint(source)
+            return ClosestPointIsOnBounds(collider)
+                ? collider.bounds.ClosestPoint(source)
                 : collider.ClosestPoint(source);
+        }
+
+        /// <summary>A non-convex mesh has no closest point to ask for, so its bounds answer, which can be well off the mesh.</summary>
+        internal static bool ClosestPointIsOnBounds(Collider collider) => collider is MeshCollider mesh && !mesh.convex;
+
+        private const int SurfaceSearchSteps = 6;
+        private const float SurfaceOvershoot = 1.1f;
+
+        /// <summary>
+        /// The point of a collider's surface that is seen from <paramref name="from"/> closest to the direction of
+        /// <paramref name="point"/>. False when none is found.
+        /// </summary>
+        /// <param name="contact">A point known to be on the surface, for meshes with nothing at their center.</param>
+        internal static bool TryFindSurface(Collider collider, Vector3 from, Vector3 point, Vector3? contact, out Vector3 surface)
+        {
+            Bounds bounds = collider.bounds;
+            float reach = Vector3.Distance(from, bounds.center) + bounds.extents.magnitude;
+            if (TryCast(collider, from, point, reach, out surface))
+            {
+                return true;
+            }
+
+            bool found = TryApproachSurface(collider, from, point, bounds.center, reach, out surface);
+            if (contact is Vector3 touched
+                && TryApproachSurface(collider, from, point, point + (touched - point) * SurfaceOvershoot, reach, out Vector3 other)
+                && (!found || Vector3.Angle(other - from, point - from) < Vector3.Angle(surface - from, point - from)))
+            {
+                surface = other;
+                found = true;
+            }
+            return found;
+        }
+
+        /// <summary>Halves its way from a hit at <paramref name="target"/> to the edge nearest to <paramref name="miss"/>.</summary>
+        private static bool TryApproachSurface(Collider collider, Vector3 from, Vector3 miss, Vector3 target, float reach, out Vector3 surface)
+        {
+            if (!TryCast(collider, from, target, reach, out surface))
+            {
+                return false;
+            }
+            for (int step = 0; step < SurfaceSearchSteps; step++)
+            {
+                Vector3 middle = (miss + target) * 0.5f;
+                if (TryCast(collider, from, middle, reach, out Vector3 hit))
+                {
+                    target = middle;
+                    surface = hit;
+                }
+                else
+                {
+                    miss = middle;
+                }
+            }
+            return true;
+        }
+
+        private static bool TryCast(Collider collider, Vector3 from, Vector3 towards, float reach, out Vector3 point)
+        {
+            Vector3 direction = towards - from;
+            if (direction.sqrMagnitude > 1e-10f && collider.Raycast(new Ray(from, direction), out RaycastHit hit, reach))
+            {
+                point = hit.point;
+                return true;
+            }
+            point = towards;
+            return false;
+        }
+
+        /// <summary>Puts a point from <see cref="ClosestPointOn"/> on the surface itself, as seen from <paramref name="from"/>.</summary>
+        internal static Vector3 OnSurface(Collider collider, Vector3 from, Vector3 point)
+        {
+            return ClosestPointIsOnBounds(collider) && TryFindSurface(collider, from, point, null, out Vector3 surface) ? surface : point;
+        }
+
+        /// <summary>Puts a point from <see cref="GetClosestPoint"/> on the surface itself, as seen from <paramref name="from"/>.</summary>
+        internal Vector3 OnSurface(Vector3 from, Vector3 point)
+        {
+            if (_resolvedColliders == null)
+            {
+                RefreshColliders();
+            }
+
+            Collider nearest = null;
+            float nearestDistance = float.MaxValue;
+            Collider[] colliders = _resolvedColliders;
+            int count = colliders.Length;
+            for (int i = 0; i < count; i++)
+            {
+                Collider col = colliders[i];
+                if (col == null || !col.enabled || !_resolvedColliderObjects[i].activeInHierarchy)
+                {
+                    continue;
+                }
+                float distance = (ClosestPointOn(col, point) - point).sqrMagnitude;
+                if (distance < nearestDistance)
+                {
+                    nearestDistance = distance;
+                    nearest = col;
+                }
+            }
+            return nearest != null ? OnSurface(nearest, from, point) : point;
         }
 
         /// <summary>

@@ -57,6 +57,22 @@ namespace Basis.Tests
         }
 
         [Test]
+        public void TurningWhatIsHeldIsNoSwing()
+        {
+            BasisHeldSwing swing = default;
+            Vector3 middle = Hand + Vector3.forward * 2f;
+            Vector3 aim = middle + Vector3.right * 0.5f;
+            swing.Follow(Hand, aim, 0.5f, 1f, 1f / 90f);
+            for (int frame = 1; frame <= 90; frame++)
+            {
+                Vector3 next = middle + Quaternion.Euler(0f, 2f * frame, 0f) * Vector3.right * 0.5f;
+                swing.Carry(next - aim);
+                aim = next;
+                Assert.That(swing.Follow(Hand, aim, 0.5f, 1f, 1f / 90f).magnitude, Is.LessThan(1e-4f));
+            }
+        }
+
+        [Test]
         public void ASnapTurnATeleportAndMotionTurnedOffAreNoSwing()
         {
             BasisHeldSwing swing = default;

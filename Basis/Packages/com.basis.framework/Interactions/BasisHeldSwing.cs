@@ -33,6 +33,16 @@ namespace Basis.Scripts.BasisSdk.Interactions
         /// <summary>Forgets the swing. The next one starts from rest.</summary>
         public void Stop() => _tracking = false;
 
+        /// <summary>Takes along what moved the held point without the hand: turning it with the mouse, or scaling it.</summary>
+        public void Carry(Vector3 by)
+        {
+            if (_tracking)
+            {
+                _aim += by;
+                _swing.Carry(by);
+            }
+        }
+
         /// <summary>How far the held point is off <paramref name="aim"/>, where the hand alone would put it.</summary>
         /// <param name="beam">The length of the beam, where it does not start at <paramref name="hand"/>.</param>
         public Vector3 Follow(Vector3 hand, Vector3 aim, float give, float metre, float time, float beam = float.MaxValue)

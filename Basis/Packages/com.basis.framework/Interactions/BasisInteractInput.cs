@@ -31,6 +31,8 @@ namespace Basis.Scripts.BasisSdk.Interactions
         [System.NonSerialized]
         public Vector3 targetPoint;
         [System.NonSerialized]
+        public BasisInteractableObject targetPointOwner;
+        [System.NonSerialized]
         public bool wasSqueezing;
         [System.NonSerialized]
         public float squeezeTime;

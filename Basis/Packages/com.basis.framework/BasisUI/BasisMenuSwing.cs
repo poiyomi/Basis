@@ -25,6 +25,9 @@ namespace Basis.BasisUI
             Velocity = Vector3.zero;
         }
 
+        /// <summary>Moves the point along with its aim, which is not a swing.</summary>
+        public void Carry(Vector3 by) => Point += by;
+
         /// <param name="give">How much the line gives, 0 to 1. Nothing at zero.</param>
         /// <param name="slack">The furthest the point may trail the aim.</param>
         public void Pull(Vector3 aim, float give, float slack, float time)

@@ -393,6 +393,9 @@ namespace Basis.Scripts.BasisSdk.Interactions
         private bool _stickPushed;
         private bool _stickIsScripts;
         private Vector3 _heldPoint;
+        private Vector3 _reachPoint;
+        private Vector3 _pointedAt;
+        private Vector3 _heldTurn;
         private Vector3 _heldAim;
         private Vector3 _heldLag;
         private BasisHeldSwing _swing;
@@ -775,6 +778,7 @@ namespace Basis.Scripts.BasisSdk.Interactions
                     Vector3 offsetPos;
                     Quaternion offsetRot;
                     bool comesToHand = false;
+                    Vector3 holder = inPos;
                     bool inDesktop = BasisDeviceManagement.IsUserInDesktop();
                     if (inDesktop)
                     {
@@ -794,12 +798,11 @@ namespace Basis.Scripts.BasisSdk.Interactions
                         _gripAlignedHold = false;
                         if (LerpsToHand)
                         {
-                            Vector3 lerpTarget = inPos;
                             if (inDesktop)
                             {
-                                lerpTarget = inPos + inRot * (useMagicNumberHandOffset * BasisHeightDriver.AvatarToDefaultRatioScaledWithAvatarScale);
+                                holder = inPos + inRot * (useMagicNumberHandOffset * BasisHeightDriver.AvatarToDefaultRatioScaledWithAvatarScale);
                             }
-                            comesToHand = TryFindSeat(lerpTarget, out Vector3 seat);
+                            comesToHand = TryFindSeat(holder, out Vector3 seat);
                             offsetPos = Quaternion.Inverse(inRot) * (ActivePosition - seat);
                             InputConstraint.GlobalWeight = 0f;
                             _flightProgress = 0f;
@@ -820,8 +823,8 @@ namespace Basis.Scripts.BasisSdk.Interactions
                         ? -(Quaternion.Inverse(offsetRot) * offsetPos)
                         : Quaternion.Inverse(ActiveRotation) * (GetClosestPoint(inPos) - ActivePosition);
                     _hingeHandAngle = CurrentHingeAngle();
-                    PlanFlight(input, ActivePosition, inPos + inRot * offsetPos);
-                    TakeHeldPoint(input, comesToHand, inPos, ActivePosition, ActiveRotation);
+                    PlanFlight(input, ActivePosition, holder + inRot * offsetPos);
+                    TakeHeldPoint(input, comesToHand, holder, ActivePosition, ActiveRotation);
 
                     InputConstraint.Enabled = true;
                     PulseHighlight();
@@ -1184,13 +1187,13 @@ namespace Basis.Scripts.BasisSdk.Interactions
         }
 
         /// <summary>
-        /// Where this is while it is still on its way to the hand, and how the part of the curve between
+        /// Where the beam holds this while it is still on its way to the hand, and how the part of the curve between
         /// there and the hand bends.
         /// </summary>
         internal bool TryGetFlight(out Vector3 position, out Vector3 bend)
         {
             float left = 1f - InputConstraint.GlobalWeight;
-            position = _previousPosition;
+            position = transform.TransformPoint(_heldPoint);
             bend = _flightBend * (left * left);
             return _lerping && _steeredFlight;
         }
@@ -1200,16 +1203,25 @@ namespace Basis.Scripts.BasisSdk.Interactions
         {
             _comesToHand = comesToHand && constrainToAxis == BasisAxisType.None;
             LeaveHeldLine();
+            Vector3 held;
             if (_comesToHand)
             {
-                _heldPoint = transform.InverseTransformPoint(position + rotation * _grabPoint);
-                return;
+                Vector3 seat = position + rotation * _grabPoint;
+                _reachPoint = transform.InverseTransformPoint(seat);
+                held = _gripAlignedHold ? seat : OnSurface(hand, seat);
+                _heldPoint = transform.InverseTransformPoint(held);
             }
-            if (IsInHandReach(input) || !BasisPlayerInteract.TryGetTargetPoint(input, out Vector3 aimed))
+            else
             {
-                aimed = hand;
+                Vector3 from = input.RaycastCoord.position;
+                if (IsInHandReach(input) || !BasisPlayerInteract.TryGetTargetPoint(input, this, out Vector3 aimed))
+                {
+                    aimed = from = hand;
+                }
+                held = OnSurface(from, GetClosestPoint(aimed));
+                _heldPoint = _reachPoint = transform.InverseTransformPoint(held);
             }
-            _heldPoint = transform.InverseTransformPoint(GetClosestPoint(aimed));
+            _pointedAt = Quaternion.Inverse(input.RaycastCoord.rotation) * (held - input.RaycastCoord.position);
         }
 
         private void LeaveHeldLine()
@@ -1259,6 +1271,10 @@ namespace Basis.Scripts.BasisSdk.Interactions
                 _swingFrame = Time.frameCount;
                 Vector3 origin = player.GetPosition();
                 Quaternion inverse = Quaternion.Inverse(facing);
+                BasisConstraintSourceData source = InputConstraint.sources[0];
+                Vector3 turned = source.rotationOffset * offset;
+                _swing.Carry(inverse * (source.rotation * (turned - _heldTurn)));
+                _heldTurn = turned;
                 _heldLag = _swing.Follow(inverse * (hand - origin), inverse * (_heldAim - origin), give, BasisPlayerInteract.AvatarScaledRange(1f), Time.deltaTime, beam);
             }
 
@@ -1470,6 +1486,9 @@ namespace Basis.Scripts.BasisSdk.Interactions
 
                 if (constrainToAxis != BasisAxisType.None)
                 {
+                    // It stays on its axis, so the hand pulls at it from where it points and not from where it would hold it.
+                    BasisCalibratedCoords pointer = interactingInput.Source.RaycastCoord;
+                    _heldAim = pointer.position + pointer.rotation * _pointedAt;
                     pos = FollowGrabPoint(pos, transform.rotation * _grabPoint, inRot * Quaternion.Inverse(_grabSourceRotation), InputConstraint.GlobalWeight);
                 }
 
@@ -1490,8 +1509,8 @@ namespace Basis.Scripts.BasisSdk.Interactions
                 bool rotationSnaps = enableRotationSnap || forceRotationSnap;
                 if (HoldFollowsHand)
                 {
-                    float beam = BeamLength(inPos, _heldAim, inDesktop);
-                    _away = CanBeHeldAway && (!_comesToHand || inDesktop) && !_lerping && StaysAway(beam);
+                    float beam = BeamLength(inPos, pos + rot * Vector3.Scale(_reachPoint, transform.lossyScale), inDesktop);
+                    _away = CanBeHeldAway && (!_comesToHand || (inDesktop && !_lerping)) && StaysAway(beam);
                     if (_away && SwingsOnLine)
                     {
                         Swing(inPos, beam, heldOffset, rotationSnaps, ref pos, ref rot);

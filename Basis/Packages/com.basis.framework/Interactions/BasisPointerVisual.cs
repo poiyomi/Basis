@@ -111,7 +111,6 @@ namespace Basis.Scripts.BasisSdk.Interactions
         private Color _lineColor;
         private Color _lineHandColor;
         private Color _dotColor;
-        private bool _colored;
         private bool _bending;
         private Vector3 _bend;
 
@@ -157,7 +156,7 @@ namespace Basis.Scripts.BasisSdk.Interactions
         public void HideLine()
         {
             _bending = false;
-            _colored = false; // another pointer may draw with the same line until this one does again
+            _lineColor = default; // another pointer may draw with the same line until this one does again
             if (_line != null)
             {
                 _line.enabled = false;
@@ -199,15 +198,14 @@ namespace Basis.Scripts.BasisSdk.Interactions
             if (!ReferenceEquals(line, _line) || line.sharedMaterial != material)
             {
                 _line = line;
-                _colored = false;
+                _lineColor = default;
                 line.sharedMaterial = material;
                 line.sortingOrder = _onMenus ? short.MaxValue : 0;
             }
 
             color.a *= LineAlpha;
-            if (!_colored || color != _lineColor || handColor != _lineHandColor)
+            if (color != _lineColor || handColor != _lineHandColor)
             {
-                _colored = true;
                 _lineColor = color;
                 _lineHandColor = handColor;
                 _block.Clear();

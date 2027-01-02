@@ -360,9 +360,12 @@ namespace Basis.Scripts.BasisSdk.Interactions
             return limit >= 0f && (GetClosestPoint(source) - source).sqrMagnitude <= limit * limit;
         }
 
-        public Vector3 GetClosestPoint(Vector3 source)
+        public Vector3 GetClosestPoint(Vector3 source) => GetClosestPoint(source, out _);
+
+        private Vector3 GetClosestPoint(Vector3 source, out Collider closest)
         {
             Vector3 closestPoint = transform.position;
+            closest = null;
 
             if (_resolvedColliders == null)
             {
@@ -390,6 +393,7 @@ namespace Basis.Scripts.BasisSdk.Interactions
                 {
                     closestDistanceSqr = distanceSqr;
                     closestPoint = point;
+                    closest = col;
                 }
             }
 
@@ -424,20 +428,20 @@ namespace Basis.Scripts.BasisSdk.Interactions
                 return true;
             }
 
-            bool found = false;
+            bool found = contact is Vector3 touched && TryApproachSurface(collider, from, point, point + (touched - point) * SurfaceOvershoot, reach, out surface);
             Vector3 miss = point;
-            for (int step = 1; step <= SurfaceWalkSteps && !found; step++)
+            for (int step = 1; step <= SurfaceWalkSteps; step++)
             {
                 Vector3 next = Vector3.Lerp(point, bounds.center, step / (float)SurfaceWalkSteps);
-                found = TryApproachSurface(collider, from, miss, next, reach, out surface);
+                if (TryApproachSurface(collider, from, miss, next, reach, out Vector3 inward))
+                {
+                    if (!found || Vector3.Angle(inward - from, point - from) < Vector3.Angle(surface - from, point - from))
+                    {
+                        surface = inward;
+                    }
+                    return true;
+                }
                 miss = next;
-            }
-            if (contact is Vector3 touched
-                && TryApproachSurface(collider, from, point, point + (touched - point) * SurfaceOvershoot, reach, out Vector3 other)
-                && (!found || Vector3.Angle(other - from, point - from) < Vector3.Angle(surface - from, point - from)))
-            {
-                surface = other;
-                found = true;
             }
             return found;
         }
@@ -486,30 +490,8 @@ namespace Basis.Scripts.BasisSdk.Interactions
         /// <summary>Puts a point from <see cref="GetClosestPoint"/> on the surface itself, as seen from <paramref name="from"/>.</summary>
         internal Vector3 OnSurface(Vector3 from, Vector3 point)
         {
-            if (_resolvedColliders == null)
-            {
-                RefreshColliders();
-            }
-
-            Collider nearest = null;
-            float nearestDistance = float.MaxValue;
-            Collider[] colliders = _resolvedColliders;
-            int count = colliders.Length;
-            for (int i = 0; i < count; i++)
-            {
-                Collider col = colliders[i];
-                if (col == null || !col.enabled || !_resolvedColliderObjects[i].activeInHierarchy)
-                {
-                    continue;
-                }
-                float distance = (ClosestPointOn(col, point) - point).sqrMagnitude;
-                if (distance < nearestDistance)
-                {
-                    nearestDistance = distance;
-                    nearest = col;
-                }
-            }
-            return nearest != null ? OnSurface(nearest, from, point) : point;
+            GetClosestPoint(point, out Collider closest);
+            return closest != null ? OnSurface(closest, from, point) : point;
         }
 
         /// <summary>

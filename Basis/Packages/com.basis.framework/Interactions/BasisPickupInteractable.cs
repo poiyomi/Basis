@@ -2087,7 +2087,6 @@ namespace Basis.Scripts.BasisSdk.Interactions
             if (colliders == null)
                 return false;
 
-            bool found = false;
             float bestDistSq = float.MaxValue;
             for (int i = 0; i < colliders.Length; i++)
             {
@@ -2100,10 +2099,9 @@ namespace Basis.Scripts.BasisSdk.Interactions
                 {
                     bestDistSq = distSq;
                     seat = point;
-                    found = true;
                 }
             }
-            return found;
+            return bestDistSq < float.MaxValue;
         }
 
         /// <summary>
